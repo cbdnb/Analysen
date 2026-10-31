@@ -64,11 +64,11 @@ final class TransformerSammlung extends Transformer {
 
 	static final List<String> BUZZWORDS = Arrays.asList("Sammlung", "Nachlass",
 			"Bibliothek", "Musikbibliothek", "Archiv", "Museumsbau",
-			"Firmenarchiv", "Handbibliothek", "Ästhetik");
+			"Firmenarchiv", "Handbibliothek");
 	static final List<String> IDN_BUZZWORDS = Arrays.asList("041288440",
 			"041238117", "040064395", "041288386", "040028593", "041249704",
-			"041390245", "953314537", "040006263");
-	static final String FILE_NAME_OUT_PART = "ps_Sammlung";
+			"041390245", "953314537");
+	static final String FILE_NAME_OUT_PART = "Sammlungen";
 	static String fileNameIDNsZuLoeschen = Util.FOLDER + "idns_zu_loeschen_"
 			+ FILE_NAME_OUT_PART + ".txt";
 
@@ -110,7 +110,12 @@ final class TransformerSammlung extends Transformer {
 			// .getContentsOfAllSubfields(hinweisRecord, "100", 'x');
 			if (dollarxe.isEmpty())
 				return;
-			final String dollarX = ListUtils.getLast(dollarxe);
+			String dollarX = ListUtils.getLast(dollarxe);
+			// shortcut:
+			if ("Ästhetik".equals(dollarX)
+					|| "Ingram, John Henry".equals(dollarX)
+					|| "Museumsbau Ingvild Goetz".equals(dollarX))
+				dollarX = "Sammlung " + dollarX;
 			moeglicheNamen.add(dollarX);
 		});
 		moeglicheNamen.removeAll(BUZZWORDS);
@@ -358,6 +363,18 @@ final class TransformerSammlung extends Transformer {
 							abweichendeOBIN);
 					destRecord.add(LineParser.parseGND("678 $bursprünglich als "
 							+ phrase + " bezeichnet"));
+				}
+				for (final Line line : lines550) {
+					final String idn = SubfieldUtils
+							.getContentOfFirstSubfield(line, '9');
+					if (!IDN_BUZZWORDS.contains(idn)) { // Dann hat es wohl
+														// thematischen Bezug
+														// oder so...
+						final String exp = SubfieldUtils
+								.getContentOfFirstSubfield(line, '8');
+						destRecord.add(LineParser.parseGND(
+								"550 !" + idn + "!" + exp + "$4rela"));
+					}
 				}
 			} catch (OperationNotSupportedException
 					| IllFormattedLineException e) {
