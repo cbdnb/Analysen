@@ -9,9 +9,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -111,11 +113,16 @@ final class TransformerSammlung extends Transformer {
 			if (dollarxe.isEmpty())
 				return;
 			String dollarX = ListUtils.getLast(dollarxe);
-			// shortcut:
+			// Shortcut-Patches:
 			if ("Ästhetik".equals(dollarX)
-					|| "Ingram, John Henry".equals(dollarX)
 					|| "Museumsbau Ingvild Goetz".equals(dollarX))
 				dollarX = "Sammlung " + dollarX;
+			if ("Ingram, John Henry".equals(dollarX))
+				dollarX = "Sammlung John Henry Ingram";
+			if ("Collection".equals(dollarX) && RecordUtils
+					.getContentsOfAllSubfields(hinweisRecord, "260", '9')
+					.contains("949899844"))
+				dollarX = "Alaska Commercial Company Collection";
 			moeglicheNamen.add(dollarX);
 		});
 		moeglicheNamen.removeAll(BUZZWORDS);
@@ -265,7 +272,7 @@ final class TransformerSammlung extends Transformer {
 		final BiMultimap<String, Record> idSammler2Tb = BiMultimap
 				.createSetMap();
 		final RecordReader tbReader = RecordReader
-				.getMatchingReader(Util.FOLDER + "TbSaml.txt");
+				.getMatchingReader(Util.FOLDER + "TbTuSaml.txt");
 		System.err.println("Lese Tb");
 		tbReader.forEach(tbRecord ->
 		{
@@ -302,6 +309,8 @@ final class TransformerSammlung extends Transformer {
 		final Frequency<String> name2count = new Frequency<>();
 		final ListMultimap<String, Record> name2records = new ListMultimap<>();
 
+		final Map<String, Integer> name2combiSize = new HashMap<>();
+
 		// Erst mal Datensätze aus den Kombinationen erzeugen.
 		transformer.db.getIdnExpansionKombis().forEach(kombi ->
 		{
@@ -311,6 +320,7 @@ final class TransformerSammlung extends Transformer {
 				final String name = GNDUtils.getNameOfRecord(newRec);
 				name2count.add(name);
 				name2records.add(name, newRec);
+				name2combiSize.put(name, kombi.size());
 			} catch (OperationNotSupportedException
 					| IllFormattedLineException e) {
 				// TODO Auto-generated catch block
@@ -382,6 +392,26 @@ final class TransformerSammlung extends Transformer {
 				e.printStackTrace();
 			}
 
+			// 551 korrigieren mit $4rela anstatt $4orta
+			final List<Line> lines551 = RecordUtils.getLines(destRecord, "551");
+			RecordUtils.removeLines(destRecord, lines551);
+			lines551.forEach(line551 ->
+			{
+				try {
+
+					Line newLine = SubfieldUtils.replaceAll(line551, '4',
+							"orta", "rela");
+					newLine = SubfieldUtils.replaceAll(newLine, '4', "geow",
+							"rela");
+					newLine = SubfieldUtils.getNewLineRemovingSubfields(newLine,
+							'X');
+					destRecord.add(newLine);
+				} catch (final OperationNotSupportedException e) {
+					// TODO Auto-generated catch block
+					e.printStackTrace();
+				}
+			});
+
 			// in 430 stehen die ursprünglichen IDNs am Ende, z.B.:
 			// $valte Vorzugsbenennung aus dem Hinweisdatensatz 7509435-6
 			final Field felder430 = RecordUtils
@@ -400,11 +430,40 @@ final class TransformerSammlung extends Transformer {
 						return dollarV
 								.substring(transformer.dollarV430.length() - 2);
 					}).collect(Collectors.toList());
+
+			final int kombiSize = name2combiSize.get(name);
+			if (kombiSize != 2) {
+				outHTML.println(
+						"Die Zahl der in den Hinweisdatensätzen verlinkten Schlagwörter weicht vom Standard "
+								+ "(s + p) ab. Es wurden " + kombiSize
+								+ " Schlagwörter in der 260 verlinkt.");
+				outHTML.println("<br>");
+				// dann 500 korrigieren mit $4rela anstatt $4saml
+
+				final List<Line> lines500 = RecordUtils.getLines(destRecord,
+						"500");
+				if (lines500.size() > 1) {// Ist das sinnvoll?
+					RecordUtils.removeLines(destRecord, lines500);
+					lines500.forEach(line500 ->
+					{
+						try {
+
+							destRecord.add(SubfieldUtils.replaceAll(line500,
+									'4', "saml", "rela"));
+						} catch (final OperationNotSupportedException e) {
+							// TODO Auto-generated catch block
+							e.printStackTrace();
+						}
+					});
+				}
+			}
+
 			final int size = idnList.size();
 			outHTML.println("Es gibt " + size
 					+ (size == 1 ? " Hinweisdatensatz" : " Hinweisdatensätze")
 					+ " zum nachfolgenden Datensatz:");
 			outHTML.println(idnList + "<br>");
+
 			// Mögliche Tb erkennen:
 			final Collection<String> samlIDs = getSammlerIDs(destRecord);
 			final Set<String> intersection = CollectionUtils

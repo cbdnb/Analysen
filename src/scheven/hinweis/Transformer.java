@@ -418,8 +418,13 @@ public abstract class Transformer {
 				final Integer geoidInt = Util.getGeoIdInt(idn260);
 				final String geoIDN = IDNUtils.int2PPN(geoidInt);
 				final String geoName = Util.getGeoName(idn260);
-				newRecord.add(LineParser.parseGND(
-						"551 !" + geoIDN + "!" + geoName + "$4orta" + "$X1"));
+				if (geoIDN != null && geoName != null)
+					if (isSammlung) // nötig?
+						newRecord.add(LineParser.parseGND(
+								"551 !" + geoIDN + "!" + geoName + "$4rela"));
+					else
+						newRecord.add(LineParser.parseGND("551 !" + geoIDN + "!"
+								+ geoName + "$4orta" + "$X1"));
 			}
 		}
 		if (isSammlung) {
