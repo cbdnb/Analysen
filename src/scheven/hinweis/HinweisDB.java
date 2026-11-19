@@ -6,6 +6,7 @@ package scheven.hinweis;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +61,8 @@ public class HinweisDB {
 
 	private final BiMap<String, String> idn2nid = new BiMap<>();
 
+	private final Map<String, Set<Pair<String, String>>> nid2kombi = new HashMap<>();
+
 	/**
 	 * Zentrale quasirelationale Datenbank. Enthält zu einer Kombination von
 	 * relationierten Datensätzen (IDNs) die Hinweisdatensätze zu dieser
@@ -104,6 +107,7 @@ public class HinweisDB {
 				if (kombi.isEmpty())
 					return;
 				idnExpansionKombi2Records.add(kombi, record);
+				nid2kombi.put(nid, kombi);
 
 				kombi.forEach(hinweis ->
 				{
@@ -111,7 +115,8 @@ public class HinweisDB {
 					if (expansion != null) {
 						final String idn = hinweis.first;
 						idn2Expansion.put(idn, expansion);
-						idn2Name.put(idn, Util.getNameFromExpansion(expansion));
+						idn2Name.put(idn,
+								GNDUtils.getNameFromExpansion(expansion));
 					}
 
 				});
@@ -304,6 +309,16 @@ public class HinweisDB {
 
 	public Collection<Record> getAlleHinweisRecords() {
 		return idnExpansionKombi2Records.getValueSet();
+	}
+
+	/**
+	 *
+	 * @param nid
+	 *            auch null oder nicht in der Datenbank.
+	 * @return Menge mit (idn, expansion) oder (Zeit-SW, null)
+	 */
+	public Set<Pair<String, String>> getKombi(final String nid) {
+		return nid2kombi.getOrDefault(nid, Collections.emptySet());
 	}
 
 }

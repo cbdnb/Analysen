@@ -185,18 +185,7 @@ public class Util {
 		if (fullExpansion == null) {
 			return null;
 		}
-		return Util.getNameFromExpansion(fullExpansion);
-	}
-
-	/**
-	 * @param expansion
-	 *            z.B. "Südtiroler Landesarchiv [Tb1]"
-	 * @return schneidet bei expansion " [Tb1]" ab.
-	 */
-	public static String getNameFromExpansion(final String expansion) {
-		final int expanLength = expansion.length();
-		final int LEN_SUFFIX = " [Tp1]".length();
-		return expansion.substring(0, expanLength - LEN_SUFFIX);
+		return GNDUtils.getNameFromExpansion(fullExpansion);
 	}
 
 	/**

@@ -51,13 +51,13 @@ import de.dnb.gnd.utils.formatter.RDAFormatter;
 /**
  * Tb-Sätze findet man mit
  *
- * "f bbg tb* und rcc saml".
+ * "f bbg t[ub]* und rcc saml".
  *
  * Diese in die Datei TbSaml.txt downloaden. Die Sammlungs-Sätze findet man mit
  *
  * "f rlh (sammlung or Bibliothek or Nachlass or Musikbibliothek)"
  *
- * Diese in die Datei TbSaml.txt downloaden
+ * Diese in die Datei TbTuSaml.txt downloaden
  *
  * * @author baumann
  *
@@ -78,7 +78,7 @@ final class TransformerSammlung extends Transformer {
 	 * Soll an die 130 noch $gSammlung angehängt werden, nur weil es noch
 	 * mögliche konkurrierende Tb-Sätze gibt?
 	 */
-	static final boolean KORR_1XX_WG_TB = false;
+	static final boolean KORR_1XX_WG_TB = true;
 
 	/**
 	 * @param typ
@@ -267,30 +267,29 @@ final class TransformerSammlung extends Transformer {
 	public static void main(final String[] args)
 			throws OperationNotSupportedException, IllFormattedLineException,
 			IOException {
-		final BiMultimap<String, String> idSammler2TbNamePlusNID = BiMultimap
+		final BiMultimap<String, String> idSammler2TbTuNamePlusNID = BiMultimap
 				.createSetMap();
-		final BiMultimap<String, Record> idSammler2Tb = BiMultimap
-				.createSetMap();
-		final RecordReader tbReader = RecordReader
+		final RecordReader tbtuReader = RecordReader
 				.getMatchingReader(Util.FOLDER + "TbTuSaml.txt");
-		System.err.println("Lese Tb");
-		tbReader.forEach(tbRecord ->
+		System.err.println("Lese Tb/Tu");
+		tbtuReader.forEach(tbtuRecord ->
 		{
-			final String tbId = GNDUtils.getNID(tbRecord);
-			final char type = GNDUtils.getRecordType(tbRecord);
+			final String tbtuId = GNDUtils.getNID(tbtuRecord);
+			final char type = GNDUtils.getRecordType(tbtuRecord);
 			String name = "";
 			try {
-				name = RDAFormatter.getPureRDAHeading(tbRecord);
+				name = RDAFormatter.getPureRDAHeading(tbtuRecord);
 			} catch (final IllFormattedLineException e) {
 				// TODO Auto-generated catch block
 				e.printStackTrace();
 			}
-			final String tbNamePlusNID = name + " T" + type + " (NID: " + tbId
-					+ ")";
-			final Collection<String> samlIds = getSammlerIDs(tbRecord);
+			final String tbtuNamePlusNID = name + " T" + type + " (NID: "
+					+ tbtuId + ")";
+			System.err.println(tbtuNamePlusNID);
+			final Collection<String> samlIds = getSammlerIDs(tbtuRecord);
 			for (final String samlID : samlIds) {
-				idSammler2TbNamePlusNID.add(samlID, tbNamePlusNID);
-				idSammler2Tb.add(samlID, tbRecord);
+				idSammler2TbTuNamePlusNID.add(samlID, tbtuNamePlusNID);
+				// idSammler2TbTu.add(samlID, tbtuRecord);
 			}
 		});
 
@@ -310,6 +309,7 @@ final class TransformerSammlung extends Transformer {
 		final ListMultimap<String, Record> name2records = new ListMultimap<>();
 
 		final Map<String, Integer> name2combiSize = new HashMap<>();
+		final Map<String, Set<Pair<String, String>>> name2combi = new HashMap<>();
 
 		// Erst mal Datensätze aus den Kombinationen erzeugen.
 		transformer.db.getIdnExpansionKombis().forEach(kombi ->
@@ -321,6 +321,7 @@ final class TransformerSammlung extends Transformer {
 				name2count.add(name);
 				name2records.add(name, newRec);
 				name2combiSize.put(name, kombi.size());
+				name2combi.put(name, kombi);
 			} catch (OperationNotSupportedException
 					| IllFormattedLineException e) {
 				// TODO Auto-generated catch block
@@ -417,7 +418,7 @@ final class TransformerSammlung extends Transformer {
 			final Field felder430 = RecordUtils
 					.getFieldGivenAsString(destRecord, "430");
 
-			final List<String> idnList = felder430.getLines().stream()
+			final List<String> hinweisNids = felder430.getLines().stream()
 					.filter(line ->
 					{
 						final String dollarV = SubfieldUtils
@@ -458,16 +459,18 @@ final class TransformerSammlung extends Transformer {
 				}
 			}
 
-			final int size = idnList.size();
+			final int size = hinweisNids.size();
 			outHTML.println("Es gibt " + size
 					+ (size == 1 ? " Hinweisdatensatz" : " Hinweisdatensätze")
 					+ " zum nachfolgenden Datensatz:");
-			outHTML.println(idnList + "<br>");
+			outHTML.println(hinweisNids + "<br>");
+
+			erzeuge680(destRecord, hinweisNids, transformer.db);
 
 			// Mögliche Tb erkennen:
 			final Collection<String> samlIDs = getSammlerIDs(destRecord);
-			final Set<String> intersection = CollectionUtils
-					.intersection(samlIDs, idSammler2TbNamePlusNID.getKeySet());
+			final Set<String> intersection = CollectionUtils.intersection(
+					samlIDs, idSammler2TbTuNamePlusNID.getKeySet());
 			if (!intersection.isEmpty()) {
 				if (KORR_1XX_WG_TB)
 					try {
@@ -496,7 +499,8 @@ final class TransformerSammlung extends Transformer {
 				final Set<String> konkurr = new HashSet<>();
 				intersection.forEach(samlID ->
 				{
-					konkurr.addAll(idSammler2TbNamePlusNID.getValueSet(samlID));
+					konkurr.addAll(
+							idSammler2TbTuNamePlusNID.getValueSet(samlID));
 				});
 				outHTML.println(konkurr + "<br>");
 				// Die konkurrierenden jetzt noch in den Datensatz einbringen:
@@ -557,6 +561,52 @@ final class TransformerSammlung extends Transformer {
 		MyFileUtils.safeClose(log);
 		MyFileUtils.safeClose(prod);
 		MyFileUtils.safeClose(zuloeschen);
+
+	}
+
+	private static void erzeuge680(final Record destRecord,
+			final List<String> hinweisNids, final HinweisDB db) {
+
+		final Set<String> namenIn206 = new LinkedHashSet<>();
+		final Set<String> buzzwords = new LinkedHashSet<>();
+
+		final Set<String> namen = new LinkedHashSet<>();
+
+		// Erst mal aufteilen, damit die Buzzwords hinten stehen:
+		for (final String nid : hinweisNids) {
+			final Set<Pair<String, String>> kombi = db.getKombi(nid);
+			kombi.forEach(pair ->
+			{
+				String exp = pair.second;
+				final String idn = pair.getFirst();
+				if (exp == null) { // Zeit-SW
+					namenIn206.add(idn);
+					return;
+				}
+				exp = exp.replaceAll("\\$.", " ");
+				if (IDN_BUZZWORDS.contains(idn))
+					buzzwords.add(exp);
+				else
+					namenIn206.add(exp);
+			});
+		}
+
+		namen.addAll(namenIn206);
+		namen.addAll(buzzwords);
+
+		final String auflistung = namen.stream()
+				.collect(Collectors.joining(" ; "));
+
+		try {
+			destRecord.add(LineParser.parseGND(
+					"680 Hinweis für die Sacherschließung: Seit 2021 werden Werk-Normsätze für Sammlungen"
+							+ " (Entitätencode win) nicht mehr verwendet. Kombiniere Einzelschlagwörter für die"
+							+ " Beschreibung der Sammlung. Hier konkret: "
+							+ auflistung));
+		} catch (OperationNotSupportedException | IllFormattedLineException e) {
+			// TODO Auto-generated catch block
+			e.printStackTrace();
+		}
 
 	}
 

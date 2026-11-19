@@ -23,6 +23,7 @@ import de.dnb.basics.applicationComponents.tuples.Pair;
 import de.dnb.basics.collections.ListMultimap;
 import de.dnb.basics.collections.Multimap;
 import de.dnb.basics.collections.Multiset;
+import de.dnb.basics.utils.TimeUtils;
 import de.dnb.gnd.exceptions.IllFormattedLineException;
 import de.dnb.gnd.parser.Format;
 import de.dnb.gnd.parser.Record;
@@ -382,7 +383,8 @@ public abstract class Transformer {
 
 		// 6XX
 		if (DEBUG)
-			newRecord.add(LineParser.parseGND("667 TESTDATENSATZ"));
+			newRecord.add(LineParser
+					.parseGND("667 TESTDATENSATZ " + TimeUtils.getToday()));
 
 		if (!isSammlung) {
 			newRecord.add(LineParser.parseGND("670 SWD"));
