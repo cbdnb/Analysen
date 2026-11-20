@@ -353,6 +353,8 @@ public abstract class Transformer {
 	 * Erzeugt den Rumpf eines neuen Datensatzes aus der Kombination der im
 	 * Hinweisdatensatz enthaltenen 260-Feldern und dem Typ des Zieldatensatzes.
 	 *
+	 * Der passende Name wird in den Unterklassen gebildet.
+	 *
 	 * @param idnExpansionKombi
 	 *            Kombination [(idn, Expansion),...] der Hinweisdatensätze
 	 * @throws IllFormattedLineException

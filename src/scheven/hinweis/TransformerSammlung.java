@@ -80,6 +80,20 @@ final class TransformerSammlung extends Transformer {
 	 */
 	static final boolean KORR_1XX_WG_TB = true;
 
+	private static BiMultimap<String, String> idSammler2TbTuNamePlusNID = BiMultimap
+			.createSetMap();
+	private static BiMultimap<String, String> nameTbTu2TbTuNamePlusNID = BiMultimap
+			.createSetMap();
+	private static Transformer transformer;
+	private static ListMultimap<String, Record> name2records = new ListMultimap<>();
+	private static Map<String, Set<Pair<String, String>>> name2combi = new HashMap<>();
+	private static Frequency<String> name2count = new Frequency<>();
+	private static PrintWriter outHTML;
+	private static PrintWriter log;
+	private static PrintWriter prod;
+	private static PrintWriter zuloeschen;
+	private static Map<String, Integer> name2combiSize = new HashMap<>();
+
 	/**
 	 * @param typ
 	 */
@@ -267,67 +281,9 @@ final class TransformerSammlung extends Transformer {
 	public static void main(final String[] args)
 			throws OperationNotSupportedException, IllFormattedLineException,
 			IOException {
-		final BiMultimap<String, String> idSammler2TbTuNamePlusNID = BiMultimap
-				.createSetMap();
-		final RecordReader tbtuReader = RecordReader
-				.getMatchingReader(Util.FOLDER + "TbTuSaml.txt");
-		System.err.println("Lese Tb/Tu");
-		tbtuReader.forEach(tbtuRecord ->
-		{
-			final String tbtuId = GNDUtils.getNID(tbtuRecord);
-			final char type = GNDUtils.getRecordType(tbtuRecord);
-			String name = "";
-			try {
-				name = RDAFormatter.getPureRDAHeading(tbtuRecord);
-			} catch (final IllFormattedLineException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
-			}
-			final String tbtuNamePlusNID = name + " T" + type + " (NID: "
-					+ tbtuId + ")";
-			System.err.println(tbtuNamePlusNID);
-			final Collection<String> samlIds = getSammlerIDs(tbtuRecord);
-			for (final String samlID : samlIds) {
-				idSammler2TbTuNamePlusNID.add(samlID, tbtuNamePlusNID);
-				// idSammler2TbTu.add(samlID, tbtuRecord);
-			}
-		});
 
-		final PrintWriter outHTML = MyFileUtils.outputFile(
-				Util.FOLDER + "test_" + FILE_NAME_OUT_PART + ".html", false);
-		final PrintWriter log = MyFileUtils.outputFile(
-				Util.FOLDER + "log_" + FILE_NAME_OUT_PART + ".txt", false);
-		final PrintWriter prod = MyFileUtils.outputFile(
-				Util.FOLDER + "produktion_" + FILE_NAME_OUT_PART + ".txt",
-				false);
-		final Transformer transformer = new TransformerSammlung('u');
-
-		final PrintWriter zuloeschen = MyFileUtils
-				.outputFile(fileNameIDNsZuLoeschen, false);
-
-		final Frequency<String> name2count = new Frequency<>();
-		final ListMultimap<String, Record> name2records = new ListMultimap<>();
-
-		final Map<String, Integer> name2combiSize = new HashMap<>();
-		final Map<String, Set<Pair<String, String>>> name2combi = new HashMap<>();
-
-		// Erst mal Datensätze aus den Kombinationen erzeugen.
-		transformer.db.getIdnExpansionKombis().forEach(kombi ->
-		{
-			Record newRec;
-			try {
-				newRec = transformer.createRecord(kombi);
-				final String name = GNDUtils.getNameOfRecord(newRec);
-				name2count.add(name);
-				name2records.add(name, newRec);
-				name2combiSize.put(name, kombi.size());
-				name2combi.put(name, kombi);
-			} catch (OperationNotSupportedException
-					| IllFormattedLineException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
-			}
-		});
+		leseTbTu();
+		initialisiere();
 
 		// Da für den Namen das letzte $x ausgewertet wird, kann es sein, dass
 		// mehrere Datensätze den gleichen Namen haben. Diese Datensätze müssen
@@ -335,129 +291,13 @@ final class TransformerSammlung extends Transformer {
 		name2records.getKeySet().forEach(name ->
 		{
 			final List<Record> records = (List<Record>) name2records.get(name);
-			final Record destRecord = records.get(0);
+			final Record destRecord = records.get(0); // einer wird
+														// ausgezeichnet
 			for (int i = 1; i < records.size(); i++) {
 				merge(destRecord, records.get(i));
 			}
 
-			// 667 ist durch das Mergen ein wenig durcheinander:
-			final ArrayList<Line> lines667 = RecordUtils.getLines(destRecord,
-					"667");
-			lines667.sort((l1, l2) -> l1.toString().compareTo(l2.toString()));
-			RecordUtils.removeTags(destRecord, "667");
-			lines667.forEach(line ->
-			{
-				try {
-					destRecord.addWithoutDuplicates(line);
-				} catch (final OperationNotSupportedException e) {
-					e.printStackTrace();
-				}
-			});
-
-			// 550 obin korrigieren, aber von "Sammlung" abweichende in 678
-			// aufbewahren:
-			try {
-				final List<Line> lines550 = RecordUtils
-						.getLinesWithSubfield(destRecord, "550", '4', "obin");
-				RecordUtils.removeLines(destRecord, lines550);
-				destRecord.add(LineParser.parseGND("550 !" + "041288440" + "!"
-						+ "Sammlung [Tsz]" + "$4obin"));
-				final List<String> abweichendeOBIN = lines550.stream()
-						.map(line -> SubfieldUtils
-								.getContentOfFirstSubfield(line, '8'))
-						.map(s -> s.replaceAll(" \\[Ts.\\]", ""))
-						.filter(s -> !s.equals("Sammlung"))
-						.filter(s -> BUZZWORDS.contains(s))
-						.collect(Collectors.toList());
-				if (!abweichendeOBIN.isEmpty()) {
-					final String phrase = StringUtils.concatenate(" oder ",
-							abweichendeOBIN);
-					destRecord.add(LineParser.parseGND("678 $bursprünglich als "
-							+ phrase + " bezeichnet"));
-				}
-				for (final Line line : lines550) {
-					final String idn = SubfieldUtils
-							.getContentOfFirstSubfield(line, '9');
-					if (!IDN_BUZZWORDS.contains(idn)) { // Dann hat es wohl
-														// thematischen Bezug
-														// oder so...
-						final String exp = SubfieldUtils
-								.getContentOfFirstSubfield(line, '8');
-						destRecord.add(LineParser.parseGND(
-								"550 !" + idn + "!" + exp + "$4rela"));
-					}
-				}
-			} catch (OperationNotSupportedException
-					| IllFormattedLineException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
-			}
-
-			// 551 korrigieren mit $4rela anstatt $4orta
-			final List<Line> lines551 = RecordUtils.getLines(destRecord, "551");
-			RecordUtils.removeLines(destRecord, lines551);
-			lines551.forEach(line551 ->
-			{
-				try {
-
-					Line newLine = SubfieldUtils.replaceAll(line551, '4',
-							"orta", "rela");
-					newLine = SubfieldUtils.replaceAll(newLine, '4', "geow",
-							"rela");
-					newLine = SubfieldUtils.getNewLineRemovingSubfields(newLine,
-							'X');
-					destRecord.add(newLine);
-				} catch (final OperationNotSupportedException e) {
-					// TODO Auto-generated catch block
-					e.printStackTrace();
-				}
-			});
-
-			// in 430 stehen die ursprünglichen IDNs am Ende, z.B.:
-			// $valte Vorzugsbenennung aus dem Hinweisdatensatz 7509435-6
-			final Field felder430 = RecordUtils
-					.getFieldGivenAsString(destRecord, "430");
-
-			final List<String> hinweisNids = felder430.getLines().stream()
-					.filter(line ->
-					{
-						final String dollarV = SubfieldUtils
-								.getContentOfFirstSubfield(line, 'v');
-						return dollarV != null;
-					}).map(line ->
-					{
-						final String dollarV = SubfieldUtils
-								.getContentOfFirstSubfield(line, 'v');
-						return dollarV
-								.substring(transformer.dollarV430.length() - 2);
-					}).collect(Collectors.toList());
-
-			final int kombiSize = name2combiSize.get(name);
-			if (kombiSize != 2) {
-				outHTML.println(
-						"Die Zahl der in den Hinweisdatensätzen verlinkten Schlagwörter weicht vom Standard "
-								+ "(s + p) ab. Es wurden " + kombiSize
-								+ " Schlagwörter in der 260 verlinkt.");
-				outHTML.println("<br>");
-				// dann 500 korrigieren mit $4rela anstatt $4saml
-
-				final List<Line> lines500 = RecordUtils.getLines(destRecord,
-						"500");
-				if (lines500.size() > 1) {// Ist das sinnvoll?
-					RecordUtils.removeLines(destRecord, lines500);
-					lines500.forEach(line500 ->
-					{
-						try {
-
-							destRecord.add(SubfieldUtils.replaceAll(line500,
-									'4', "saml", "rela"));
-						} catch (final OperationNotSupportedException e) {
-							// TODO Auto-generated catch block
-							e.printStackTrace();
-						}
-					});
-				}
-			}
+			final List<String> hinweisNids = verbessere(name, destRecord);
 
 			final int size = hinweisNids.size();
 			outHTML.println("Es gibt " + size
@@ -465,13 +305,15 @@ final class TransformerSammlung extends Transformer {
 					+ " zum nachfolgenden Datensatz:");
 			outHTML.println(hinweisNids + "<br>");
 
-			erzeuge680(destRecord, hinweisNids, transformer.db);
-
-			// Mögliche Tb erkennen:
+			// Mögliche Tb/Tu erkennen:
 			final Collection<String> samlIDs = getSammlerIDs(destRecord);
-			final Set<String> intersection = CollectionUtils.intersection(
-					samlIDs, idSammler2TbTuNamePlusNID.getKeySet());
-			if (!intersection.isEmpty()) {
+			final Set<String> concurrentByCollector_namePlusNID = CollectionUtils
+					.intersection(samlIDs,
+							idSammler2TbTuNamePlusNID.getKeySet());
+			final Collection<String> concurrentByName_namePlusNID = nameTbTu2TbTuNamePlusNID
+					.get(name);
+			if (!concurrentByCollector_namePlusNID.isEmpty()
+					|| !concurrentByName_namePlusNID.isEmpty()) {
 				if (KORR_1XX_WG_TB)
 					try {
 						// 1XX korrigieren:
@@ -490,18 +332,18 @@ final class TransformerSammlung extends Transformer {
 
 					} catch (final IllFormattedLineException
 							| OperationNotSupportedException e) {
-						// TODO Auto-generated catch block
 						e.printStackTrace();
 					}
 
 				outHTML.println(
 						"<br>Es gibt mögliche konkurrierende Tb- oder Tu-Datensätze: <br>");
 				final Set<String> konkurr = new HashSet<>();
-				intersection.forEach(samlID ->
+				concurrentByCollector_namePlusNID.forEach(samlID ->
 				{
 					konkurr.addAll(
 							idSammler2TbTuNamePlusNID.getValueSet(samlID));
 				});
+				konkurr.addAll(concurrentByName_namePlusNID);
 				outHTML.println(konkurr + "<br>");
 				// Die konkurrierenden jetzt noch in den Datensatz einbringen:
 				konkurr.forEach(konk ->
@@ -562,6 +404,203 @@ final class TransformerSammlung extends Transformer {
 		MyFileUtils.safeClose(prod);
 		MyFileUtils.safeClose(zuloeschen);
 
+	}
+
+	/**
+	 *
+	 * @param name
+	 * @param record
+	 * @return
+	 */
+	private static List<String> verbessere(final String name,
+			final Record record) {
+		// 667 ist durch das Mergen ein wenig durcheinander:
+		final ArrayList<Line> lines667 = RecordUtils.getLines(record, "667");
+		lines667.sort((l1, l2) -> l1.toString().compareTo(l2.toString()));
+		RecordUtils.removeTags(record, "667");
+		lines667.forEach(line ->
+		{
+			try {
+				record.addWithoutDuplicates(line);
+			} catch (final OperationNotSupportedException e) {
+				e.printStackTrace();
+			}
+		});
+
+		// 550 obin korrigieren, aber von "Sammlung" abweichende in 678
+		// aufbewahren:
+		try {
+			final List<Line> lines550 = RecordUtils.getLinesWithSubfield(record,
+					"550", '4', "obin");
+			RecordUtils.removeLines(record, lines550);
+			record.add(LineParser.parseGND(
+					"550 !" + "041288440" + "!" + "Sammlung [Tsz]" + "$4obin"));
+			final List<String> abweichendeOBIN = lines550.stream()
+					.map(line -> SubfieldUtils.getContentOfFirstSubfield(line,
+							'8'))
+					.map(s -> s.replaceAll(" \\[Ts.\\]", ""))
+					.filter(s -> !s.equals("Sammlung"))
+					.filter(s -> BUZZWORDS.contains(s))
+					.collect(Collectors.toList());
+			if (!abweichendeOBIN.isEmpty()) {
+				final String phrase = StringUtils.concatenate(" oder ",
+						abweichendeOBIN);
+				record.add(LineParser.parseGND(
+						"678 $bursprünglich als " + phrase + " bezeichnet"));
+			}
+			for (final Line line : lines550) {
+				final String idn = SubfieldUtils.getContentOfFirstSubfield(line,
+						'9');
+				if (!IDN_BUZZWORDS.contains(idn)) { // Dann hat es wohl
+													// thematischen Bezug
+													// oder so...
+					final String exp = SubfieldUtils
+							.getContentOfFirstSubfield(line, '8');
+					record.add(LineParser
+							.parseGND("550 !" + idn + "!" + exp + "$4rela"));
+				}
+			}
+		} catch (OperationNotSupportedException | IllFormattedLineException e) {
+			// TODO Auto-generated catch block
+			e.printStackTrace();
+		}
+
+		// 551 korrigieren mit $4rela anstatt $4orta
+		final List<Line> lines551 = RecordUtils.getLines(record, "551");
+		RecordUtils.removeLines(record, lines551);
+		lines551.forEach(line551 ->
+		{
+			try {
+
+				Line newLine = SubfieldUtils.replaceAll(line551, '4', "orta",
+						"rela");
+				newLine = SubfieldUtils.replaceAll(newLine, '4', "geow",
+						"rela");
+				newLine = SubfieldUtils.getNewLineRemovingSubfields(newLine,
+						'X');
+				record.add(newLine);
+			} catch (final OperationNotSupportedException e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+		// in 430 stehen die ursprünglichen IDNs am Ende, z.B.:
+		// $valte Vorzugsbenennung aus dem Hinweisdatensatz 7509435-6
+		final Field felder430 = RecordUtils.getFieldGivenAsString(record,
+				"430");
+
+		final List<String> hinweisNids = felder430.getLines().stream()
+				.filter(line ->
+				{
+					final String dollarV = SubfieldUtils
+							.getContentOfFirstSubfield(line, 'v');
+					return dollarV != null;
+				}).map(line ->
+				{
+					final String dollarV = SubfieldUtils
+							.getContentOfFirstSubfield(line, 'v');
+					return dollarV
+							.substring(transformer.dollarV430.length() - 2);
+				}).collect(Collectors.toList());
+
+		final int kombiSize = name2combiSize.get(name);
+		if (kombiSize != 2) {
+			outHTML.println(
+					"Die Zahl der in den Hinweisdatensätzen verlinkten Schlagwörter weicht vom Standard "
+							+ "(s + p) ab. Es wurden " + kombiSize
+							+ " Schlagwörter in der 260 verlinkt.");
+			outHTML.println("<br>");
+			// dann 500 korrigieren mit $4rela anstatt $4saml
+
+			final List<Line> lines500 = RecordUtils.getLines(record, "500");
+			if (lines500.size() > 1) {// Ist das sinnvoll?
+				RecordUtils.removeLines(record, lines500);
+				lines500.forEach(line500 ->
+				{
+					try {
+
+						record.add(SubfieldUtils.replaceAll(line500, '4',
+								"saml", "rela"));
+					} catch (final OperationNotSupportedException e) {
+						// TODO Auto-generated catch block
+						e.printStackTrace();
+					}
+				});
+			}
+		}
+
+		erzeuge680(record, hinweisNids, transformer.db);
+		return hinweisNids;
+	}
+
+	/**
+	 * Erzeugt die Ausgabefiles, initialisiert den Transformer und erzeugt aus
+	 * jeder Kombination einen neuen Datensatz. Dieser wird mit Standardfeldern
+	 * versehen und mit den Inhalten der zur Kombination gehörenden
+	 * Hinweisdatensätze angereichert. Ein passender Name wird auch gebildet.
+	 * <br>
+	 * <br>
+	 * Diese neuerzeugten Datensätze werden in den entsprechenden Maps name2...
+	 * abgelegt. Dabei kann es natürlich sein, dass zu einem Namen mehrere
+	 * Datensätze existieren. Diese müssen noch gemergt werden.
+	 *
+	 * @throws IOException
+	 */
+	private static void initialisiere() throws IOException {
+		outHTML = MyFileUtils.outputFile(
+				Util.FOLDER + "test_" + FILE_NAME_OUT_PART + ".html", false);
+		log = MyFileUtils.outputFile(
+				Util.FOLDER + "log_" + FILE_NAME_OUT_PART + ".txt", false);
+		prod = MyFileUtils.outputFile(
+				Util.FOLDER + "produktion_" + FILE_NAME_OUT_PART + ".txt",
+				false);
+		transformer = new TransformerSammlung('u');
+		zuloeschen = MyFileUtils.outputFile(fileNameIDNsZuLoeschen, false);
+
+		// Erst mal Datensätze aus den Kombinationen erzeugen.
+		// Diese werden noch eventuell gemergt und angereichert.
+		transformer.db.getIdnExpansionKombis().forEach(kombi ->
+		{
+			try {
+				final Record newRec = transformer.createRecord(kombi); // mit
+																		// Namen
+				final String name = GNDUtils.getNameOfRecord(newRec);
+				name2count.add(name);
+				name2records.add(name, newRec);
+				name2combiSize.put(name, kombi.size());
+				name2combi.put(name, kombi);
+			} catch (OperationNotSupportedException
+					| IllFormattedLineException e) {
+				e.printStackTrace();
+			}
+		});
+	}
+
+	public static void leseTbTu() throws IOException {
+		final RecordReader tbtuReader = RecordReader
+				.getMatchingReader(Util.FOLDER + "TbTuSaml.txt");
+		System.err.println("Lese Tb/Tu");
+		tbtuReader.forEach(tbtuRecord ->
+		{
+			final String tbtuId = GNDUtils.getNID(tbtuRecord);
+			final char type = GNDUtils.getRecordType(tbtuRecord);
+			String name = "";
+			try {
+				name = RDAFormatter.getPureRDAHeading(tbtuRecord);
+			} catch (final IllFormattedLineException e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+			final String tbtuNamePlusNID = name + " T" + type + " (NID: "
+					+ tbtuId + ")";
+			System.err.println(tbtuNamePlusNID);
+			nameTbTu2TbTuNamePlusNID.add(name, tbtuNamePlusNID);
+			final Collection<String> samlIds = getSammlerIDs(tbtuRecord);
+			for (final String samlID : samlIds) {
+				idSammler2TbTuNamePlusNID.add(samlID, tbtuNamePlusNID);
+			}
+		});
 	}
 
 	private static void erzeuge680(final Record destRecord,
