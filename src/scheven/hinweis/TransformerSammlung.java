@@ -314,7 +314,9 @@ final class TransformerSammlung extends Transformer {
 					.get(name);
 			if (!concurrentByCollector_namePlusNID.isEmpty()
 					|| !concurrentByName_namePlusNID.isEmpty()) {
-				if (KORR_1XX_WG_TB)
+				if (KORR_1XX_WG_TB
+						// TODO: Eingrenzen nur auf Namensgleiche:
+						&& !concurrentByName_namePlusNID.isEmpty()) {
 					try {
 						// 1XX korrigieren:
 						Line line130 = RecordUtils.getFirstLineTagGivenAsString(
@@ -334,6 +336,7 @@ final class TransformerSammlung extends Transformer {
 							| OperationNotSupportedException e) {
 						e.printStackTrace();
 					}
+				}
 
 				outHTML.println(
 						"<br>Es gibt mögliche konkurrierende Tb- oder Tu-Datensätze: <br>");
