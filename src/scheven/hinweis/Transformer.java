@@ -54,7 +54,7 @@ public abstract class Transformer {
 	/**
 	 * Eingabe von Datensätzen zu Testzwecken.
 	 */
-	protected static final boolean DEBUG = true;
+	protected static final boolean DEBUG = false;
 
 	protected static final String TEXT_DEBUG = "$vTestTestTest";
 

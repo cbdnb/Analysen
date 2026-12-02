@@ -551,8 +551,9 @@ final class TransformerSammlung extends Transformer {
 	 * @throws IOException
 	 */
 	private static void initialisiere() throws IOException {
+		final String htmlPrefix = Transformer.DEBUG ? "test_" : "Produktion_";
 		outHTML = MyFileUtils.outputFile(
-				Util.FOLDER + "test_" + FILE_NAME_OUT_PART + ".html", false);
+				Util.FOLDER + htmlPrefix + FILE_NAME_OUT_PART + ".html", false);
 		log = MyFileUtils.outputFile(
 				Util.FOLDER + "log_" + FILE_NAME_OUT_PART + ".txt", false);
 		prod = MyFileUtils.outputFile(
